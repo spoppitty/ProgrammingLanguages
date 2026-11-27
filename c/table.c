@@ -204,6 +204,15 @@ void tableRemoveWhite(Table* table) {
   }
 }
 //< Garbage Collection table-remove-white
+
+void tableRemoveUnreferencedStrings(Table* table) {
+  for (int i = 0; i < table->capacity; i++) {
+    Entry* entry = &table->entries[i];
+    if (entry->key != NULL && entry->key->obj.refCount == 0) {
+      tableDelete(table, entry->key);
+    }
+  }
+}
 //> Garbage Collection mark-table
 void markTable(Table* table) {
   for (int i = 0; i < table->capacity; i++) {

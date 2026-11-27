@@ -20,6 +20,7 @@ ObjFunction* compile(const char* source);
 //< Calls and Functions compile-h
 //> Garbage Collection mark-compiler-roots-h
 void markCompilerRoots();
+void countCompilerRoots();
 //< Garbage Collection mark-compiler-roots-h
 
 #endif

@@ -22,6 +22,7 @@ static Obj* allocateObject(size_t size, ObjType type) {
   object->header = ((uint64_t)type << 56) |
                    ((uint64_t)!vm.markValue << 48) |
                    (uint64_t)(uintptr_t)vm.objects;
+  object->refCount = 0;
   vm.objects = object;
 //> Garbage Collection debug-log-allocate
 

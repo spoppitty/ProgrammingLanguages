@@ -20,6 +20,8 @@
 #define GC_HEAP_GROW_FACTOR 2
 //< Garbage Collection heap-grow-factor
 
+static void freeObject(Obj* object);
+
 void* reallocate(void* pointer, size_t oldSize, size_t newSize) {
 //> Garbage Collection updated-bytes-allocated
   vm.bytesAllocated += newSize - oldSize;
@@ -93,6 +95,139 @@ static void markArray(ValueArray* array) {
   }
 }
 //< Garbage Collection mark-array
+
+// Reference-counting collector ------------------------------------------------
+
+static void countValue(Value value) {
+  if (IS_OBJ(value)) {
+    Obj* object = AS_OBJ(value);
+    if (object != NULL) object->refCount++;
+  }
+}
+
+static void countTableReferences(Table* table, bool countKeys) {
+  for (int i = 0; i < table->capacity; i++) {
+    Entry* entry = &table->entries[i];
+    if (entry->key != NULL) {
+      if (countKeys) countValue(OBJ_VAL(entry->key));
+      countValue(entry->value);
+    }
+  }
+}
+
+static void countObjectReferences(Obj* object) {
+  switch (objType(object)) {
+    case OBJ_BOUND_METHOD: {
+      ObjBoundMethod* bound = (ObjBoundMethod*)object;
+      countValue(bound->receiver);
+      countValue(OBJ_VAL(bound->method));
+      break;
+    }
+    case OBJ_CLASS: {
+      ObjClass* klass = (ObjClass*)object;
+      countValue(OBJ_VAL(klass->name));
+      countTableReferences(&klass->methods, true);
+      break;
+    }
+    case OBJ_CLOSURE: {
+      ObjClosure* closure = (ObjClosure*)object;
+      countValue(OBJ_VAL(closure->function));
+      for (int i = 0; i < closure->upvalueCount; i++) {
+        countValue(OBJ_VAL(closure->upvalues[i]));
+      }
+      break;
+    }
+    case OBJ_FUNCTION: {
+      ObjFunction* function = (ObjFunction*)object;
+      countValue(OBJ_VAL(function->name));
+      for (int i = 0; i < function->chunk.constants.count; i++) {
+        countValue(function->chunk.constants.values[i]);
+      }
+      break;
+    }
+    case OBJ_INSTANCE: {
+      ObjInstance* instance = (ObjInstance*)object;
+      countValue(OBJ_VAL(instance->klass));
+      countTableReferences(&instance->fields, true);
+      break;
+    }
+    case OBJ_UPVALUE:
+      countValue(((ObjUpvalue*)object)->closed);
+      break;
+    case OBJ_NATIVE:
+    case OBJ_STRING:
+      break;
+  }
+}
+
+static void countReferences() {
+  for (Value* slot = vm.stack; slot < vm.stackTop; slot++) {
+    countValue(*slot);
+  }
+
+  for (int i = 0; i < vm.frameCount; i++) {
+    countValue(OBJ_VAL(vm.frames[i].closure));
+  }
+
+  for (ObjUpvalue* upvalue = vm.openUpvalues;
+       upvalue != NULL;
+       upvalue = upvalue->next) {
+    countValue(OBJ_VAL(upvalue));
+  }
+
+  countTableReferences(&vm.globals, true);
+  countCompilerRoots();
+  countValue(OBJ_VAL(vm.initString));
+
+  for (Obj* object = vm.objects; object != NULL; object = objNext(object)) {
+    countObjectReferences(object);
+  }
+}
+
+static bool sweepReferenceCounted() {
+  bool freedAny = false;
+  Obj* previous = NULL;
+  Obj* object = vm.objects;
+
+  while (object != NULL) {
+    if (object->refCount > 0) {
+      previous = object;
+      object = objNext(object);
+    } else {
+      Obj* unreached = object;
+      object = objNext(object);
+      if (previous != NULL) {
+        setObjNext(previous, object);
+      } else {
+        vm.objects = object;
+      }
+      freeObject(unreached);
+      freedAny = true;
+    }
+  }
+  return freedAny;
+}
+
+static void collectReferenceCounts() {
+  for (Obj* object = vm.objects; object != NULL; object = objNext(object)) {
+    object->refCount = 0;
+  }
+
+  countReferences();
+
+  // The intern table is weak: it must not keep strings alive.
+  tableRemoveUnreferencedStrings(&vm.strings);
+
+  // Repeating the pass handles chains of objects that become unreferenced
+  // after another unreferenced object is released. Cycles remain, which is a
+  // fundamental limitation of plain reference counting.
+  while (sweepReferenceCounted()) {
+    for (Obj* object = vm.objects; object != NULL; object = objNext(object)) {
+      object->refCount = 0;
+    }
+    countReferences();
+  }
+}
 //> Garbage Collection blacken-object
 static void blackenObject(Obj* object) {
 //> log-blacken-object
@@ -300,22 +435,7 @@ void collectGarbage() {
 //< log-before-size
 #endif
 //< log-before-collect
-//> call-mark-roots
-
-  markRoots();
-//< call-mark-roots
-//> call-trace-references
-  traceReferences();
-//< call-trace-references
-//> sweep-strings
-  tableRemoveWhite(&vm.strings);
-//< sweep-strings
-//> call-sweep
-  sweep();
-//< call-sweep
-  // Flip the meaning of the stored mark bit. Surviving objects still contain
-  // the previous value, so they are all logically unmarked immediately.
-  vm.markValue = !vm.markValue;
+  collectReferenceCounts();
 //> update-next-gc
 
   vm.nextGC = vm.bytesAllocated * GC_HEAP_GROW_FACTOR;

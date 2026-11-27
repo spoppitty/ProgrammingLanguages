@@ -42,6 +42,7 @@ ObjString* tableFindString(Table* table, const char* chars,
 //> Garbage Collection table-remove-white-h
 
 void tableRemoveWhite(Table* table);
+void tableRemoveUnreferencedStrings(Table* table);
 //< Garbage Collection table-remove-white-h
 //> Garbage Collection mark-table-h
 void markTable(Table* table);

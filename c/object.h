@@ -91,6 +91,8 @@ typedef enum {
 struct Obj {
   // Pack type, mark bit, and next pointer into one 64-bit word.
   uint64_t header;
+  // Used by the reference-counting collector in question 3.
+  uint32_t refCount;
 };
 
 // Header layout: type in bits 56-63, mark bit in bit 48, and the next

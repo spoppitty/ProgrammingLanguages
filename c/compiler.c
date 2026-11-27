@@ -1522,3 +1522,11 @@ void markCompilerRoots() {
   }
 }
 //< Garbage Collection mark-compiler-roots
+
+void countCompilerRoots() {
+  Compiler* compiler = current;
+  while (compiler != NULL) {
+    if (compiler->function != NULL) compiler->function->obj.refCount++;
+    compiler = compiler->enclosing;
+  }
+}
