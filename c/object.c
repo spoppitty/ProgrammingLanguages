@@ -18,8 +18,9 @@
 
 static Obj* allocateObject(size_t size, ObjType type) {
   Obj* object = (Obj*)reallocate(NULL, 0, size);
-  // The mark bit starts clear, so only type and next need to be initialized.
+  // New objects start logically unmarked, so store the opposite mark value.
   object->header = ((uint64_t)type << 56) |
+                   ((uint64_t)!vm.markValue << 48) |
                    (uint64_t)(uintptr_t)vm.objects;
   vm.objects = object;
 //> Garbage Collection debug-log-allocate

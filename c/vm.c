@@ -105,6 +105,7 @@ void initVM() {
 //> Garbage Collection init-gc-fields
   vm.bytesAllocated = 0;
   vm.nextGC = 1024 * 1024;
+  vm.markValue = true;
 //< Garbage Collection init-gc-fields
 //> Garbage Collection init-gray-stack
 
