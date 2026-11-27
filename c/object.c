@@ -18,15 +18,10 @@
 
 static Obj* allocateObject(size_t size, ObjType type) {
   Obj* object = (Obj*)reallocate(NULL, 0, size);
-  object->type = type;
-//> Garbage Collection init-is-marked
-  object->isMarked = false;
-//< Garbage Collection init-is-marked
-//> add-to-list
-  
-  object->next = vm.objects;
+  // The mark bit starts clear, so only type and next need to be initialized.
+  object->header = ((uint64_t)type << 56) |
+                   (uint64_t)(uintptr_t)vm.objects;
   vm.objects = object;
-//< add-to-list
 //> Garbage Collection debug-log-allocate
 
 #ifdef DEBUG_LOG_GC

@@ -12,7 +12,7 @@
 #include "value.h"
 //> obj-type-macro
 
-#define OBJ_TYPE(value)        (AS_OBJ(value)->type)
+#define OBJ_TYPE(value)        (objType(AS_OBJ(value)))
 //< obj-type-macro
 //> is-string
 
@@ -89,14 +89,34 @@ typedef enum {
 //< obj-type
 
 struct Obj {
-  ObjType type;
-//> Garbage Collection is-marked-field
-  bool isMarked;
-//< Garbage Collection is-marked-field
-//> next-field
-  struct Obj* next;
-//< next-field
+  // Pack type, mark bit, and next pointer into one 64-bit word.
+  uint64_t header;
 };
+
+// Header layout: type in bits 56-63, mark bit in bit 48, and the next
+// object pointer in bits 0-47. This assumes a 64-bit platform using at most
+// 48 address bits for pointers.
+static inline ObjType objType(Obj* object) {
+  return (ObjType)((object->header >> 56) & 0xff);
+}
+
+static inline bool isMarked(Obj* object) {
+  return (bool)((object->header >> 48) & 0x01);
+}
+
+static inline Obj* objNext(Obj* object) {
+  return (Obj*)(uintptr_t)(object->header & 0x0000ffffffffffffULL);
+}
+
+static inline void setIsMarked(Obj* object, bool marked) {
+  object->header = (object->header & 0xff00ffffffffffffULL) |
+                   ((uint64_t)marked << 48);
+}
+
+static inline void setObjNext(Obj* object, Obj* next) {
+  object->header = (object->header & 0xffff000000000000ULL) |
+                   (uint64_t)(uintptr_t)next;
+}
 //> Calls and Functions obj-function
 
 typedef struct {
@@ -212,7 +232,7 @@ void printObject(Value value);
 //< copy-string-h
 //> is-obj-type
 static inline bool isObjType(Value value, ObjType type) {
-  return IS_OBJ(value) && AS_OBJ(value)->type == type;
+  return IS_OBJ(value) && objType(AS_OBJ(value)) == type;
 }
 
 //< is-obj-type
